@@ -76,6 +76,7 @@ export default function Dashboard() {
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [walletConnected, setWalletConnected] = useState(false);
   const [walletAddress, setWalletAddress] = useState('');
+  const [linkedWalletAddress, setLinkedWalletAddress] = useState('');
   const [walletBalance, setWalletBalance] = useState('0.00');
   const [walletNetwork, setWalletNetwork] = useState('Polygon');
   const [walletError, setWalletError] = useState('');
@@ -105,47 +106,6 @@ export default function Dashboard() {
       .catch((error) => console.error('Erro ao buscar transações:', error));
   }, [usuario?.email]);
 
-  const syncWalletState = async () => {
-    if (!window.ethereum) {
-      setWalletConnected(false);
-      setWalletAddress('');
-      setWalletBalance('0.00');
-      setWalletNetwork('MetaMask não disponível');
-      return;
-    }
-
-    try {
-      const provider = new ethers.BrowserProvider(window.ethereum);
-      const accounts = await provider.listAccounts();
-
-      if (!accounts.length) {
-        setWalletConnected(false);
-        setWalletAddress('');
-        setWalletBalance('0.00');
-        setWalletNetwork('Polygon');
-        return;
-      }
-
-      const signer = await provider.getSigner();
-      const address = await signer.getAddress();
-      const network = await provider.getNetwork();
-      const balance = await provider.getBalance(address);
-      const chainId = Number(network.chainId);
-
-      setWalletAddress(address);
-      setWalletBalance(formatarSaldoMatic(balance));
-      setWalletNetwork(chainId === 137 ? 'Polygon' : `Rede ${chainId}`);
-      setWalletConnected(true);
-      setWalletError('');
-    } catch (error) {
-      console.error('Erro ao sincronizar carteira:', error);
-      setWalletConnected(false);
-      setWalletAddress('');
-      setWalletBalance('0.00');
-      setWalletNetwork('Polygon');
-    }
-  };
-
   const connectWallet = async () => {
     setWalletError('');
 
@@ -165,6 +125,21 @@ export default function Dashboard() {
       }
 
       const [account] = accounts;
+      if (linkedWalletAddress && account.toLowerCase() !== linkedWalletAddress.toLowerCase()) {
+        throw new Error(`Esta conta Mifica está vinculada à carteira ${formatarEndereco(linkedWalletAddress)}. Selecione essa conta na MetaMask.`);
+      }
+
+      if (!linkedWalletAddress) {
+        const { data: desafio } = await api.post('/usuarios/perfil/carteira/desafio', { address: account });
+        const signer = await provider.getSigner(account);
+        const signature = await signer.signMessage(desafio.message);
+        const { data: vinculo } = await api.post('/usuarios/perfil/carteira', {
+          address: account,
+          signature,
+        });
+        setLinkedWalletAddress(vinculo.walletAddress);
+      }
+
       const network = await provider.getNetwork();
       const balance = await provider.getBalance(account);
       const chainId = Number(network.chainId);
@@ -173,33 +148,70 @@ export default function Dashboard() {
       setWalletBalance(formatarSaldoMatic(balance));
       setWalletNetwork(chainId === 137 ? 'Polygon' : `Rede ${chainId}`);
       setWalletConnected(true);
+      setWalletError('');
       setWalletModalOpen(false);
 
       if (chainId !== 137) {
-        setWalletError('A carteira está em outra rede. Troque para Polygon para continuar.');
+        setWalletError('Carteira vinculada. A rede atual não é Polygon; troque a rede na MetaMask e conecte novamente para atualizar o saldo.');
       }
     } catch (error) {
       console.error('Erro ao conectar carteira:', error);
-      setWalletError(error?.message || 'Não foi possível conectar com a MetaMask.');
+      setWalletError(error?.response?.data || error?.message || 'Não foi possível conectar com a MetaMask.');
+      setWalletConnected(false);
+      setWalletAddress('');
+      setWalletBalance('0.00');
     } finally {
       setIsConnectingWallet(false);
     }
   };
 
+  const disconnectWalletSession = () => {
+    setWalletConnected(false);
+    setWalletAddress('');
+    setWalletBalance('0.00');
+    setWalletNetwork('Polygon');
+    setWalletError('Carteira desconectada desta sessão. O vínculo com sua conta Mifica foi mantido.');
+  };
+
   useEffect(() => {
-    syncWalletState();
+    setWalletConnected(false);
+    setWalletAddress('');
+    setWalletBalance('0.00');
+    setWalletError('');
+    setLinkedWalletAddress('');
 
-    if (!window.ethereum) return undefined;
+    if (!usuario?.email) return undefined;
 
-    const handleAccountsChanged = () => syncWalletState();
-    const handleChainChanged = () => syncWalletState();
-
-    window.ethereum.on('accountsChanged', handleAccountsChanged);
-    window.ethereum.on('chainChanged', handleChainChanged);
+    let active = true;
+    api.get('/usuarios/perfil/carteira')
+      .then(({ data }) => {
+        if (active) setLinkedWalletAddress(data.walletAddress || '');
+      })
+      .catch((error) => {
+        console.error('Erro ao consultar carteira vinculada:', error);
+      });
 
     return () => {
-      window.ethereum.removeListener('accountsChanged', handleAccountsChanged);
-      window.ethereum.removeListener('chainChanged', handleChainChanged);
+      active = false;
+    };
+  }, [usuario?.email]);
+
+  useEffect(() => {
+    if (!window.ethereum?.on) return undefined;
+
+    const resetManualConnection = () => {
+      setWalletConnected(false);
+      setWalletAddress('');
+      setWalletBalance('0.00');
+      setWalletError('A carteira ou rede mudou. Clique em conectar para autorizar novamente.');
+    };
+
+    window.ethereum.on('accountsChanged', resetManualConnection);
+    window.ethereum.on('chainChanged', resetManualConnection);
+
+    return () => {
+      window.ethereum.removeListener('accountsChanged', resetManualConnection);
+      window.ethereum.removeListener('chainChanged', resetManualConnection);
     };
   }, []);
 
@@ -282,14 +294,14 @@ export default function Dashboard() {
 
             <div className="space-y-4">
               <p className="text-sm text-gray-300">
-                Conecte sua MetaMask para ver saldo, rede e status da carteira com segurança.
+                A conexão só começa quando você clica abaixo. A carteira ficará vinculada apenas a esta conta Mifica.
               </p>
 
               <div className="rounded-xl border border-dashed border-blue-500/60 bg-blue-500/5 p-4 text-sm text-blue-100">
                 <p className="font-semibold mb-2">Informações importantes</p>
                 <ul className="space-y-1 text-xs text-blue-100/90">
-                  <li>• Conectar a carteira não cobra gás.</li>
-                  <li>• Assinar ou enviar transação pode cobrar gás.</li>
+                  <li>• A primeira vinculação pede uma assinatura de confirmação, sem gas.</li>
+                  <li>• Conectar e consultar saldo não cobra gas; transações podem cobrar.</li>
                   <li>• A rede ideal para este app é Polygon.</li>
                 </ul>
               </div>
@@ -300,7 +312,7 @@ export default function Dashboard() {
                 disabled={isConnectingWallet}
                 className="w-full rounded-lg bg-blue-600 px-4 py-3 font-semibold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {isConnectingWallet ? 'Conectando...' : 'Conectar MetaMask'}
+                {isConnectingWallet ? 'Conectando...' : 'Continuar com MetaMask'}
               </button>
             </div>
           </div>
@@ -350,27 +362,31 @@ export default function Dashboard() {
                   walletConnected ? 'bg-green-500/20 text-green-300' : 'bg-gray-500/20 text-gray-300'
                 }`}
               >
-                {walletConnected ? 'Conectada' : 'Não conectada'}
+                {walletConnected ? 'Conectada nesta sessão' : linkedWalletAddress ? 'Vinculada · desconectada' : 'Não vinculada'}
               </span>
             </div>
 
             {!walletConnected ? (
               <div className="space-y-4">
                 <div className="rounded-xl border border-dashed border-indigo-500/60 bg-indigo-500/5 p-4">
-                  <p className="text-sm text-gray-300">Conecte sua carteira para visualizar o saldo, rede e movimentações em tempo real.</p>
+                  <p className="text-sm text-gray-300">
+                    {linkedWalletAddress
+                      ? `Sua conta Mifica está vinculada à carteira ${formatarEndereco(linkedWalletAddress)}. Clique para conectar manualmente e consultar o saldo.`
+                      : 'Vincule uma carteira MetaMask a esta conta. Você precisará clicar para autorizar a conexão; ela não será iniciada automaticamente.'}
+                  </p>
                   <button
                     type="button"
                     onClick={() => setWalletModalOpen(true)}
                     className="mt-4 w-full rounded-lg bg-indigo-600 px-4 py-3 font-semibold text-white transition hover:bg-indigo-500"
                   >
-                    Conectar MetaMask
+                    {linkedWalletAddress ? 'Conectar carteira vinculada' : 'Vincular MetaMask'}
                   </button>
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 text-sm">
                   <p><strong>Valor total:</strong> {formatarReal(saldoDisponivel)}</p>
                   <p><strong>Total movimentado:</strong> {formatarReal(totalMovimentado)}</p>
-                  <p><strong>Gas:</strong> gratuito para conectar. Cobrança apenas em transações na rede.</p>
+                  <p><strong>Gas:</strong> conectar ou vincular não cobra; transações podem cobrar.</p>
                 </div>
               </div>
             ) : (
@@ -381,22 +397,22 @@ export default function Dashboard() {
                     <span>{walletNetwork}</span>
                   </div>
                   <p className="mt-2 text-xl font-semibold text-white">{formatarEndereco(walletAddress)}</p>
-                  <p className="mt-3 text-3xl font-bold text-emerald-300">{walletBalance} MATIC</p>
+                  <p className="mt-3 text-3xl font-bold text-emerald-300">{walletBalance} {walletNetwork === 'Polygon' ? 'POL' : 'ativo nativo'}</p>
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 text-sm">
                   <p><strong>Valor total:</strong> {formatarReal(saldoDisponivel)}</p>
                   <p><strong>Total movimentado:</strong> {formatarReal(totalMovimentado)}</p>
-                  <p><strong>Saldo da carteira:</strong> {walletBalance} MATIC</p>
+                  <p><strong>Saldo da carteira:</strong> {walletBalance} {walletNetwork === 'Polygon' ? 'POL' : 'ativo nativo'}</p>
                   <p><strong>Rede:</strong> {walletNetwork}</p>
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => setWalletModalOpen(true)}
+                  onClick={disconnectWalletSession}
                   className="w-full rounded-lg border border-emerald-500/60 bg-emerald-500/10 px-4 py-2 text-sm font-semibold text-emerald-200 hover:bg-emerald-500/20"
                 >
-                  Atualizar carteira
+                  Desconectar desta sessão
                 </button>
               </div>
             )}

@@ -1,9 +1,12 @@
 package com.mifica.service;
 
+import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -11,6 +14,9 @@ import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.web3j.crypto.Keys;
+import org.web3j.crypto.Sign;
+import org.web3j.utils.Numeric;
 
 import com.mifica.dto.UsuarioDTO;
 import com.mifica.entity.Role;
@@ -27,6 +33,9 @@ import com.mifica.repository.UsuarioRepository;
  */
 @Service
 public class UsuarioService {
+
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final int WALLET_CHALLENGE_TTL_MINUTES = 5;
 
     // ICP-TOTAL: 31
     // Serviço central com 31 pontos de decisão distribuídos entre cadastro, autenticação, perfil, reputação, conquistas e senha.
@@ -113,6 +122,108 @@ public class UsuarioService {
 
     public Usuario buscarPorEmail(String email) {
         return usuarioRepository.findByEmail(email).orElse(null);
+    }
+
+    public String criarDesafioVinculoCarteira(String email, String endereco) {
+        String enderecoNormalizado = normalizarEnderecoCarteira(endereco);
+        Usuario usuario = usuarioRepository.findByEmail(email)
+            .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado."));
+
+        if (usuario.getWalletAddress() != null) {
+            if (usuario.getWalletAddress().equalsIgnoreCase(enderecoNormalizado)) {
+                throw new IllegalStateException("Esta carteira já está vinculada à sua conta.");
+            }
+            throw new IllegalStateException("Esta conta já possui uma carteira vinculada. Entre em contato com o suporte para alterá-la.");
+        }
+
+        if (usuarioRepository.findByWalletAddressIgnoreCase(enderecoNormalizado).isPresent()) {
+            throw new IllegalStateException("Esta carteira já está vinculada a outra conta.");
+        }
+
+        byte[] nonceBytes = new byte[24];
+        SECURE_RANDOM.nextBytes(nonceBytes);
+        String nonce = Numeric.toHexStringNoPrefix(nonceBytes);
+        String challenge = String.join("\n",
+            "Vincular carteira MetaMask à conta Mifica",
+            "Conta: " + usuario.getEmail(),
+            "Carteira: " + enderecoNormalizado,
+            "Código de uso único: " + nonce,
+            "Esta assinatura apenas comprova que você controla esta carteira. Não autoriza transação nem cobra gas."
+        );
+
+        usuario.setWalletLinkChallenge(challenge);
+        usuario.setWalletLinkChallengeExpiresAt(LocalDateTime.now().plusMinutes(WALLET_CHALLENGE_TTL_MINUTES));
+        usuarioRepository.save(usuario);
+        return challenge;
+    }
+
+    public String vincularCarteira(String email, String endereco, String assinatura) {
+        String enderecoNormalizado = normalizarEnderecoCarteira(endereco);
+        Usuario usuario = usuarioRepository.findByEmail(email)
+            .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado."));
+
+        if (usuario.getWalletAddress() != null) {
+            throw new IllegalStateException("Esta conta já possui uma carteira vinculada.");
+        }
+
+        String challenge = usuario.getWalletLinkChallenge();
+        LocalDateTime expiracao = usuario.getWalletLinkChallengeExpiresAt();
+        if (challenge == null || expiracao == null || expiracao.isBefore(LocalDateTime.now())) {
+            limparDesafioCarteira(usuario);
+            usuarioRepository.save(usuario);
+            throw new IllegalArgumentException("A solicitação expirou. Inicie novamente a conexão da carteira.");
+        }
+
+        if (!challenge.contains("\nCarteira: " + enderecoNormalizado + "\n")) {
+            throw new IllegalArgumentException("A carteira assinada não corresponde à solicitação.");
+        }
+
+        String enderecoRecuperado = recuperarEnderecoAssinante(challenge, assinatura);
+        if (!enderecoNormalizado.equalsIgnoreCase(enderecoRecuperado)) {
+            throw new IllegalArgumentException("A assinatura não corresponde à carteira informada.");
+        }
+
+        if (usuarioRepository.findByWalletAddressIgnoreCase(enderecoNormalizado).isPresent()) {
+            throw new IllegalStateException("Esta carteira já está vinculada a outra conta.");
+        }
+
+        usuario.setWalletAddress(enderecoNormalizado);
+        limparDesafioCarteira(usuario);
+        usuarioRepository.save(usuario);
+        return enderecoNormalizado;
+    }
+
+    private String recuperarEnderecoAssinante(String mensagem, String assinatura) {
+        try {
+            byte[] assinaturaBytes = Numeric.hexStringToByteArray(assinatura);
+            if (assinaturaBytes.length != 65) {
+                throw new IllegalArgumentException("Formato de assinatura inválido.");
+            }
+
+            byte v = assinaturaBytes[64];
+            if (v < 27) {
+                v += 27;
+            }
+            byte[] r = Arrays.copyOfRange(assinaturaBytes, 0, 32);
+            byte[] s = Arrays.copyOfRange(assinaturaBytes, 32, 64);
+            Sign.SignatureData signatureData = new Sign.SignatureData(v, r, s);
+            var publicKey = Sign.signedPrefixedMessageToKey(mensagem.getBytes(StandardCharsets.UTF_8), signatureData);
+            return "0x" + Keys.getAddress(publicKey);
+        } catch (Exception exception) {
+            throw new IllegalArgumentException("Não foi possível validar a assinatura da carteira.", exception);
+        }
+    }
+
+    private String normalizarEnderecoCarteira(String endereco) {
+        if (endereco == null || !endereco.matches("(?i)^0x[a-f0-9]{40}$")) {
+            throw new IllegalArgumentException("Endereço de carteira inválido.");
+        }
+        return endereco.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private void limparDesafioCarteira(Usuario usuario) {
+        usuario.setWalletLinkChallenge(null);
+        usuario.setWalletLinkChallengeExpiresAt(null);
     }
 
     public UsuarioDTO buscarPorEmailDTO(String email) {
@@ -246,7 +357,7 @@ public class UsuarioService {
 
     // ✅ Agora é público para o controller usar
     public UsuarioDTO converterParaDTO(Usuario usuario) {
-        return new UsuarioDTO(
+        UsuarioDTO dto = new UsuarioDTO(
             usuario.getId(),
             usuario.getNome(),
             usuario.getEmail(),
@@ -257,6 +368,8 @@ public class UsuarioService {
             usuario.getTelefone(),
             usuario.getRole() != null ? usuario.getRole().name() : null
         );
+        dto.setWalletAddress(usuario.getWalletAddress());
+        return dto;
     }
 
     public List<UsuarioDTO> listarTodos() {

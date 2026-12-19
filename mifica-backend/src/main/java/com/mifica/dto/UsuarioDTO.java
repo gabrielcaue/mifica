@@ -44,6 +44,8 @@ public class UsuarioDTO {
     @NotBlank(message = "Papel do usuário é obrigatório.")
     private String role; // ✅ agora é String
 
+    private String walletAddress;
+
     // 🔹 Construtor padrão
     public UsuarioDTO() {}
 
@@ -72,6 +74,7 @@ public class UsuarioDTO {
         this.dataNascimento = usuario.getDataNascimento();
         this.telefone = usuario.getTelefone();
         this.role = usuario.getRole() != null ? usuario.getRole().name() : null; // ✅ converte enum → String
+        this.walletAddress = usuario.getWalletAddress();
         // senha omitida por segurança
     }
 
@@ -102,4 +105,7 @@ public class UsuarioDTO {
 
     public String getRole() { return role; }
     public void setRole(String role) { this.role = role; }
+
+    public String getWalletAddress() { return walletAddress; }
+    public void setWalletAddress(String walletAddress) { this.walletAddress = walletAddress; }
 }

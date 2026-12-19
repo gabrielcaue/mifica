@@ -10,4 +10,6 @@ import java.util.Optional;
 // Interface de repositório Spring Data: apenas expõe consultas de usuário.
 public interface UsuarioRepository extends JpaRepository<Usuario, Long> {
     Optional<Usuario> findByEmail(String email);
+
+    Optional<Usuario> findByWalletAddressIgnoreCase(String walletAddress);
 }

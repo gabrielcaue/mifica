@@ -24,6 +24,12 @@ Antes, os campos mostravam apenas valores fixos sem contexto. Agora, a tela pass
   - aparece a rede atual
   - os valores do dashboard passam a ficar mais claros e confiáveis
 
+- A carteira não é conectada automaticamente:
+  - cada pessoa precisa clicar no botão da MetaMask
+  - cada conta Mifica fica vinculada a um único endereço de carteira
+  - o mesmo endereço não pode ser usado em outra conta Mifica
+  - depois da primeira vinculação, a pessoa ainda precisa clicar para conectar em cada sessão
+
 ## Como funciona o fluxo
 ### 1. A pessoa entra na tela
 Ela vê o painel com o status da carteira.
@@ -34,10 +40,11 @@ Se não houver conexão, o app mostra:
 - aviso de que conectar não custa gas
 
 ### 2. O usuário clica em conectar
-A MetaMask abre e solicita permissão para acessar a carteira.
+A MetaMask abre e solicita permissão para acessar a carteira. O app não abre a MetaMask nem seleciona uma conta sozinho.
 
-Isso é apenas uma autorização de leitura da conta e da rede.
-Não é uma transação na blockchain.
+Na primeira vinculação, a MetaMask também pede uma assinatura de confirmação. Ela prova que a pessoa controla a carteira, mas não envia uma transação nem cobra gas.
+
+O vínculo fica salvo na conta Mifica. Para proteger a identidade, o endereço não pode ser associado a outra conta nem trocado pelo próprio fluxo do dashboard.
 
 ### 3. O sistema valida a rede
 O app verifica se a carteira está na rede Polygon.
@@ -52,8 +59,8 @@ Assim que a carteira estiver ativa, o dashboard mostra:
 - última transação
 
 ## Taxa de gas: existe cobrança?
-### Conectar a carteira
-Não. Normalmente, conectar a MetaMask não cobra gas.
+### Conectar e vincular a carteira
+Não. Conectar e assinar a mensagem de confirmação não enviam uma transação e não cobram gas.
 
 ### Ver saldo / ler dados da blockchain
 Também não cobra gas.
@@ -93,13 +100,21 @@ Objetivo:
 - evitar confusão sobre conexão
 - deixar claro quanto ao gas
 
-### Fase 2 — conexão da carteira
-O sistema agora tenta se conectar à MetaMask de forma leve, sem muita manutenção.
+### Fase 2 — conexão manual da carteira
+A MetaMask só é aberta depois que a pessoa clica no botão. O sistema não busca contas autorizadas automaticamente.
 
 Objetivo:
-- conectar com poucos passos
+- conectar com poucos passos, sempre por ação da pessoa
 - detectar se a extensão existe
-- capturar conta e saldo
+- capturar conta e saldo após autorização explícita
+
+### Fase 2.1 — vínculo individual e seguro
+Cada conta Mifica pode ter uma carteira vinculada. Na primeira vez, uma mensagem assinada comprova a posse; o servidor guarda o endereço e impede que ele seja repetido em outra conta.
+
+Objetivo:
+- manter a relação entre perfil e carteira mesmo após sair e voltar ao sistema
+- evitar que outra carteira seja usada acidentalmente naquela conta
+- não pedir gas para fazer o vínculo
 
 ### Fase 3 — validacão da rede
 A lógica valida se o usuário está na rede correta.
@@ -151,11 +166,12 @@ Isso reduz custo de manutenção e mantém a solução estável.
 ## Resumo prático
 A modernização foi aplicada para deixar o dashboard com uma visão profissional de carteira, em vez de valores genéricos sem contexto.
 
-Agora o sistema:
-- conecta MetaMask com facilidade
+- agora o sistema:
+- conecta a MetaMask apenas após clique
+- mantém uma carteira vinculada a cada conta Mifica
 - identifica a carteira do usuário
 - mostra saldo e rede
-- explica que gas só existe em transação
+- explica que a assinatura de vínculo não custa gas e que transações podem custar
 - deixa a experiência mais moderna e confiável
 
 ## Próximo passo sugerido

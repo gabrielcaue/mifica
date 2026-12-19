@@ -1,6 +1,7 @@
 package com.mifica.entity;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -44,6 +45,15 @@ public class Usuario {
 
     @Column(length = 30)
     private String telefone;
+
+    @Column(name = "wallet_address", length = 42, unique = true)
+    private String walletAddress;
+
+    @Column(name = "wallet_link_challenge", length = 500)
+    private String walletLinkChallenge;
+
+    @Column(name = "wallet_link_challenge_expires_at")
+    private LocalDateTime walletLinkChallengeExpiresAt;
 
     @OneToMany(mappedBy = "usuarioSolicitante", cascade = CascadeType.ALL)
     private List<SolicitacaoCredito> solicitacoes = new ArrayList<>();
@@ -146,6 +156,30 @@ public class Usuario {
 
     public void setTelefone(String telefone) {
         this.telefone = telefone;
+    }
+
+    public String getWalletAddress() {
+        return walletAddress;
+    }
+
+    public void setWalletAddress(String walletAddress) {
+        this.walletAddress = walletAddress;
+    }
+
+    public String getWalletLinkChallenge() {
+        return walletLinkChallenge;
+    }
+
+    public void setWalletLinkChallenge(String walletLinkChallenge) {
+        this.walletLinkChallenge = walletLinkChallenge;
+    }
+
+    public LocalDateTime getWalletLinkChallengeExpiresAt() {
+        return walletLinkChallengeExpiresAt;
+    }
+
+    public void setWalletLinkChallengeExpiresAt(LocalDateTime walletLinkChallengeExpiresAt) {
+        this.walletLinkChallengeExpiresAt = walletLinkChallengeExpiresAt;
     }
 
     public List<SolicitacaoCredito> getSolicitacoes() {

@@ -23,6 +23,8 @@ import com.mifica.dto.EstatisticasDTO;
 import com.mifica.dto.LoginDTO;
 import com.mifica.dto.UsuarioCadastroDTO;
 import com.mifica.dto.UsuarioDTO;
+import com.mifica.dto.WalletChallengeDTO;
+import com.mifica.dto.WalletLinkDTO;
 import com.mifica.entity.Role;
 import com.mifica.entity.Usuario;
 import com.mifica.repository.UsuarioRepository;
@@ -226,6 +228,56 @@ public class UsuarioController {
             }
             UsuarioDTO dto = usuarioService.converterParaDTO(usuario);
             return ResponseEntity.ok(dto);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(TOKEN_INVALIDO);
+        }
+    }
+
+    @GetMapping("/perfil/carteira")
+    public ResponseEntity<?> carteiraDoPerfil(@RequestHeader("Authorization") String token) {
+        try {
+            String email = jwtUtil.extrairEmail(token.replace("Bearer ", ""));
+            Usuario usuario = usuarioService.buscarPorEmail(email);
+            if (usuario == null) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(USUARIO_NAO_ENCONTRADO);
+            }
+            Map<String, Object> resposta = new HashMap<>();
+            resposta.put("walletAddress", usuario.getWalletAddress());
+            return ResponseEntity.ok(resposta);
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(TOKEN_INVALIDO);
+        }
+    }
+
+    @PostMapping("/perfil/carteira/desafio")
+    public ResponseEntity<?> criarDesafioCarteira(@RequestHeader("Authorization") String token,
+                                                   @Valid @RequestBody WalletChallengeDTO dto) {
+        try {
+            String email = jwtUtil.extrairEmail(token.replace("Bearer ", ""));
+            String desafio = usuarioService.criarDesafioVinculoCarteira(email, dto.getAddress());
+            return ResponseEntity.ok(Map.of("message", desafio));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(TOKEN_INVALIDO);
+        }
+    }
+
+    @PostMapping("/perfil/carteira")
+    public ResponseEntity<?> vincularCarteira(@RequestHeader("Authorization") String token,
+                                               @Valid @RequestBody WalletLinkDTO dto) {
+        try {
+            String email = jwtUtil.extrairEmail(token.replace("Bearer ", ""));
+            String endereco = usuarioService.vincularCarteira(email, dto.getAddress(), dto.getSignature());
+            return ResponseEntity.ok(Map.of("walletAddress", endereco));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(e.getMessage());
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(e.getMessage());
+        } catch (DataIntegrityViolationException e) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body("Esta carteira já está vinculada a outra conta.");
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(TOKEN_INVALIDO);
         }
