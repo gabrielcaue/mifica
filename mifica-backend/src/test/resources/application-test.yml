@@ -18,6 +18,11 @@ spring:
         dialect: org.hibernate.dialect.H2Dialect
         use_sql_comments: true
 
+  # O schema de testes é gerado pelo Hibernate. As migrations específicas de produção
+  # são aplicadas pelo Flyway no banco real quando a aplicação inicia.
+  flyway:
+    enabled: false
+
   # ✅ H2 Console para Debug (opcional)
   h2:
     console:

@@ -242,7 +242,7 @@ public class UsuarioController {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(USUARIO_NAO_ENCONTRADO);
             }
             Map<String, Object> resposta = new HashMap<>();
-            resposta.put("walletAddress", usuario.getWalletAddress());
+            resposta.put("walletAddresses", usuarioService.listarCarteirasVinculadas(email));
             return ResponseEntity.ok(resposta);
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(TOKEN_INVALIDO);

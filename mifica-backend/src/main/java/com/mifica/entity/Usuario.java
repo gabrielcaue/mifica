@@ -55,6 +55,9 @@ public class Usuario {
     @Column(name = "wallet_link_challenge_expires_at")
     private LocalDateTime walletLinkChallengeExpiresAt;
 
+    @OneToMany(mappedBy = "usuario", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<UsuarioWallet> wallets = new ArrayList<>();
+
     @OneToMany(mappedBy = "usuarioSolicitante", cascade = CascadeType.ALL)
     private List<SolicitacaoCredito> solicitacoes = new ArrayList<>();
 
@@ -180,6 +183,15 @@ public class Usuario {
 
     public void setWalletLinkChallengeExpiresAt(LocalDateTime walletLinkChallengeExpiresAt) {
         this.walletLinkChallengeExpiresAt = walletLinkChallengeExpiresAt;
+    }
+
+    public List<UsuarioWallet> getWallets() {
+        return wallets;
+    }
+
+    public void adicionarWallet(UsuarioWallet wallet) {
+        wallet.setUsuario(this);
+        wallets.add(wallet);
     }
 
     public List<SolicitacaoCredito> getSolicitacoes() {

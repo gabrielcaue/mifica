@@ -14,6 +14,7 @@ import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.web3j.crypto.Keys;
 import org.web3j.crypto.Sign;
 import org.web3j.utils.Numeric;
@@ -22,7 +23,9 @@ import com.mifica.dto.UsuarioDTO;
 import com.mifica.entity.Role;
 import com.mifica.entity.SolicitacaoCredito;
 import com.mifica.entity.Usuario;
+import com.mifica.entity.UsuarioWallet;
 import com.mifica.repository.UsuarioRepository;
+import com.mifica.repository.UsuarioWalletRepository;
 
 /**
  * Serviço principal de usuários — gerencia CRUD, autenticação,
@@ -43,6 +46,9 @@ public class UsuarioService {
 
     @Autowired
     private UsuarioRepository usuarioRepository;
+
+    @Autowired
+    private UsuarioWalletRepository usuarioWalletRepository;
 
     @Autowired
     private PasswordEncoder passwordEncoder;
@@ -124,16 +130,18 @@ public class UsuarioService {
         return usuarioRepository.findByEmail(email).orElse(null);
     }
 
+    @Transactional
     public String criarDesafioVinculoCarteira(String email, String endereco) {
         String enderecoNormalizado = normalizarEnderecoCarteira(endereco);
         Usuario usuario = usuarioRepository.findByEmail(email)
             .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado."));
 
-        if (usuario.getWalletAddress() != null) {
-            if (usuario.getWalletAddress().equalsIgnoreCase(enderecoNormalizado)) {
+        if (usuarioWalletRepository.findByWalletAddressIgnoreCase(enderecoNormalizado).isPresent()) {
+            UsuarioWallet wallet = usuarioWalletRepository.findByWalletAddressIgnoreCase(enderecoNormalizado).orElseThrow();
+            if (wallet.getUsuario().getId().equals(usuario.getId())) {
                 throw new IllegalStateException("Esta carteira já está vinculada à sua conta.");
             }
-            throw new IllegalStateException("Esta conta já possui uma carteira vinculada. Entre em contato com o suporte para alterá-la.");
+            throw new IllegalStateException("Esta carteira já está vinculada a outra conta.");
         }
 
         if (usuarioRepository.findByWalletAddressIgnoreCase(enderecoNormalizado).isPresent()) {
@@ -157,14 +165,11 @@ public class UsuarioService {
         return challenge;
     }
 
+    @Transactional
     public String vincularCarteira(String email, String endereco, String assinatura) {
         String enderecoNormalizado = normalizarEnderecoCarteira(endereco);
         Usuario usuario = usuarioRepository.findByEmail(email)
             .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado."));
-
-        if (usuario.getWalletAddress() != null) {
-            throw new IllegalStateException("Esta conta já possui uma carteira vinculada.");
-        }
 
         String challenge = usuario.getWalletLinkChallenge();
         LocalDateTime expiracao = usuario.getWalletLinkChallengeExpiresAt();
@@ -183,14 +188,33 @@ public class UsuarioService {
             throw new IllegalArgumentException("A assinatura não corresponde à carteira informada.");
         }
 
-        if (usuarioRepository.findByWalletAddressIgnoreCase(enderecoNormalizado).isPresent()) {
+        if (usuarioWalletRepository.findByWalletAddressIgnoreCase(enderecoNormalizado).isPresent()
+                || usuarioRepository.findByWalletAddressIgnoreCase(enderecoNormalizado).isPresent()) {
             throw new IllegalStateException("Esta carteira já está vinculada a outra conta.");
         }
 
-        usuario.setWalletAddress(enderecoNormalizado);
+        usuarioWalletRepository.save(new UsuarioWallet(usuario, enderecoNormalizado));
         limparDesafioCarteira(usuario);
         usuarioRepository.save(usuario);
         return enderecoNormalizado;
+    }
+
+    @Transactional(readOnly = true)
+    public List<String> listarCarteirasVinculadas(String email) {
+        Usuario usuario = usuarioRepository.findByEmail(email)
+            .orElseThrow(() -> new IllegalArgumentException("Usuário não encontrado."));
+
+        List<String> enderecos = new ArrayList<>();
+        for (UsuarioWallet wallet : usuarioWalletRepository.findAllByUsuarioIdOrderByCreatedAtAsc(usuario.getId())) {
+            enderecos.add(wallet.getWalletAddress());
+        }
+
+        // Compatibilidade durante a transição de contas que ainda tenham apenas o campo legado.
+        if (usuario.getWalletAddress() != null
+                && enderecos.stream().noneMatch(endereco -> endereco.equalsIgnoreCase(usuario.getWalletAddress()))) {
+            enderecos.add(0, usuario.getWalletAddress());
+        }
+        return enderecos;
     }
 
     private String recuperarEnderecoAssinante(String mensagem, String assinatura) {

@@ -26,8 +26,8 @@ Antes, os campos mostravam apenas valores fixos sem contexto. Agora, a tela pass
 
 - A carteira não é conectada automaticamente:
   - cada pessoa precisa clicar no botão da MetaMask
-  - cada conta Mifica fica vinculada a um único endereço de carteira
-  - o mesmo endereço não pode ser usado em outra conta Mifica
+  - cada conta Mifica pode vincular várias carteiras
+  - cada carteira só pode estar vinculada a uma conta Mifica
   - depois da primeira vinculação, a pessoa ainda precisa clicar para conectar em cada sessão
 
 ## Como funciona o fluxo
@@ -44,7 +44,7 @@ A MetaMask abre e solicita permissão para acessar a carteira. O app não abre a
 
 Na primeira vinculação, a MetaMask também pede uma assinatura de confirmação. Ela prova que a pessoa controla a carteira, mas não envia uma transação nem cobra gas.
 
-O vínculo fica salvo na conta Mifica. Para proteger a identidade, o endereço não pode ser associado a outra conta nem trocado pelo próprio fluxo do dashboard.
+O vínculo fica salvo na conta Mifica. A pessoa pode adicionar carteiras adicionais e escolher qual delas conectar. Para proteger a identidade, o mesmo endereço não pode ser associado a outra conta.
 
 ### 3. O sistema valida a rede
 O app verifica se a carteira está na rede Polygon.
@@ -108,11 +108,12 @@ Objetivo:
 - detectar se a extensão existe
 - capturar conta e saldo após autorização explícita
 
-### Fase 2.1 — vínculo individual e seguro
-Cada conta Mifica pode ter uma carteira vinculada. Na primeira vez, uma mensagem assinada comprova a posse; o servidor guarda o endereço e impede que ele seja repetido em outra conta.
+### Fase 2.1 — vínculo de várias carteiras
+Cada conta Mifica pode ter várias carteiras vinculadas. Na primeira vez que adiciona uma carteira, uma mensagem assinada comprova a posse; o servidor guarda o endereço e impede que ele seja repetido em outra conta.
 
 Objetivo:
-- manter a relação entre perfil e carteira mesmo após sair e voltar ao sistema
+- manter a relação entre perfil e cada carteira mesmo após sair e voltar ao sistema
+- permitir escolher qual carteira usar numa operação compatível
 - evitar que outra carteira seja usada acidentalmente naquela conta
 - não pedir gas para fazer o vínculo
 
@@ -168,17 +169,19 @@ A modernização foi aplicada para deixar o dashboard com uma visão profissiona
 
 - agora o sistema:
 - conecta a MetaMask apenas após clique
-- mantém uma carteira vinculada a cada conta Mifica
+- permite várias carteiras vinculadas a cada conta Mifica
 - identifica a carteira do usuário
+- permite alternar a carteira ativa após clique e autorização
 - mostra saldo e rede
 - explica que a assinatura de vínculo não custa gas e que transações podem custar
 - deixa a experiência mais moderna e confiável
 
+## Banco de produção
+A migration V2 existente não foi alterada para evitar problemas de checksum caso já tenha sido aplicada. A nova migration V3 cria a tabela de carteiras e copia os endereços já existentes.
+
+No perfil de testes, o schema continua sendo criado pelo Hibernate e o Flyway fica desativado. Em produção o Flyway permanece ativo: a V3 será aplicada ao banco real quando a nova versão do backend for implantada e inicializada. Nenhum deploy foi iniciado nesta etapa.
+
 ## Próximo passo sugerido
-A próxima etapa ideal é:
-- criar um componente dedicado de carteira
-- separar melhor layout de usuário e admin
-- adicionar um bloco de histórico de transações da carteira
-- preparar a tela para futuras ações de assinatura de contrato e envio de transação
+A próxima etapa ideal é ligar a carteira selecionada ao fluxo de pagamento existente e mostrar a confirmação e o custo estimado antes de enviar uma transação.
 
 Esses passos deixam o sistema pronto para evoluir sem precisar refazer a base.

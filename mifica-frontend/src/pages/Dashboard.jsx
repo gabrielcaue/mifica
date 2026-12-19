@@ -76,7 +76,8 @@ export default function Dashboard() {
   const [walletModalOpen, setWalletModalOpen] = useState(false);
   const [walletConnected, setWalletConnected] = useState(false);
   const [walletAddress, setWalletAddress] = useState('');
-  const [linkedWalletAddress, setLinkedWalletAddress] = useState('');
+  const [linkedWalletAddresses, setLinkedWalletAddresses] = useState([]);
+  const [walletAddressToUse, setWalletAddressToUse] = useState('');
   const [walletBalance, setWalletBalance] = useState('0.00');
   const [walletNetwork, setWalletNetwork] = useState('Polygon');
   const [walletError, setWalletError] = useState('');
@@ -124,12 +125,16 @@ export default function Dashboard() {
         throw new Error('Nenhuma conta foi selecionada na MetaMask.');
       }
 
-      const [account] = accounts;
-      if (linkedWalletAddress && account.toLowerCase() !== linkedWalletAddress.toLowerCase()) {
-        throw new Error(`Esta conta Mifica está vinculada à carteira ${formatarEndereco(linkedWalletAddress)}. Selecione essa conta na MetaMask.`);
+      const account = walletAddressToUse
+        ? accounts.find((address) => address.toLowerCase() === walletAddressToUse.toLowerCase())
+        : accounts[0];
+
+      if (!account) {
+        throw new Error(`Selecione na MetaMask a carteira ${formatarEndereco(walletAddressToUse)} e tente novamente.`);
       }
 
-      if (!linkedWalletAddress) {
+      const jaVinculada = linkedWalletAddresses.some((address) => address.toLowerCase() === account.toLowerCase());
+      if (!jaVinculada) {
         const { data: desafio } = await api.post('/usuarios/perfil/carteira/desafio', { address: account });
         const signer = await provider.getSigner(account);
         const signature = await signer.signMessage(desafio.message);
@@ -137,7 +142,11 @@ export default function Dashboard() {
           address: account,
           signature,
         });
-        setLinkedWalletAddress(vinculo.walletAddress);
+        setLinkedWalletAddresses((enderecosAtuais) =>
+          enderecosAtuais.some((address) => address.toLowerCase() === vinculo.walletAddress.toLowerCase())
+            ? enderecosAtuais
+            : [...enderecosAtuais, vinculo.walletAddress]
+        );
       }
 
       const network = await provider.getNetwork();
@@ -150,6 +159,7 @@ export default function Dashboard() {
       setWalletConnected(true);
       setWalletError('');
       setWalletModalOpen(false);
+      setWalletAddressToUse('');
 
       if (chainId !== 137) {
         setWalletError('Carteira vinculada. A rede atual não é Polygon; troque a rede na MetaMask e conecte novamente para atualizar o saldo.');
@@ -165,6 +175,12 @@ export default function Dashboard() {
     }
   };
 
+  const openWalletConnection = (address = '') => {
+    setWalletAddressToUse(address);
+    setWalletError('');
+    setWalletModalOpen(true);
+  };
+
   const disconnectWalletSession = () => {
     setWalletConnected(false);
     setWalletAddress('');
@@ -178,14 +194,14 @@ export default function Dashboard() {
     setWalletAddress('');
     setWalletBalance('0.00');
     setWalletError('');
-    setLinkedWalletAddress('');
+    setLinkedWalletAddresses([]);
 
     if (!usuario?.email) return undefined;
 
     let active = true;
     api.get('/usuarios/perfil/carteira')
       .then(({ data }) => {
-        if (active) setLinkedWalletAddress(data.walletAddress || '');
+        if (active) setLinkedWalletAddresses(data.walletAddresses || []);
       })
       .catch((error) => {
         console.error('Erro ao consultar carteira vinculada:', error);
@@ -370,17 +386,27 @@ export default function Dashboard() {
               <div className="space-y-4">
                 <div className="rounded-xl border border-dashed border-indigo-500/60 bg-indigo-500/5 p-4">
                   <p className="text-sm text-gray-300">
-                    {linkedWalletAddress
-                      ? `Sua conta Mifica está vinculada à carteira ${formatarEndereco(linkedWalletAddress)}. Clique para conectar manualmente e consultar o saldo.`
+                    {linkedWalletAddresses.length
+                      ? `${linkedWalletAddresses.length} carteira(s) vinculada(s). Escolha uma para conectar ou adicione outra carteira MetaMask.`
                       : 'Vincule uma carteira MetaMask a esta conta. Você precisará clicar para autorizar a conexão; ela não será iniciada automaticamente.'}
                   </p>
                   <button
                     type="button"
-                    onClick={() => setWalletModalOpen(true)}
+                    onClick={() => openWalletConnection()}
                     className="mt-4 w-full rounded-lg bg-indigo-600 px-4 py-3 font-semibold text-white transition hover:bg-indigo-500"
                   >
-                    {linkedWalletAddress ? 'Conectar carteira vinculada' : 'Vincular MetaMask'}
+                    {linkedWalletAddresses.length ? 'Conectar / adicionar carteira' : 'Vincular MetaMask'}
                   </button>
+                  {linkedWalletAddresses.map((address) => (
+                    <button
+                      key={address.toLowerCase()}
+                      type="button"
+                      onClick={() => openWalletConnection(address)}
+                      className="mt-2 w-full rounded-lg border border-indigo-400/40 px-4 py-2 text-sm text-indigo-100 hover:bg-indigo-500/10"
+                    >
+                      Usar carteira {formatarEndereco(address)}
+                    </button>
+                  ))}
                 </div>
 
                 <div className="grid grid-cols-1 gap-2 text-sm">
@@ -388,6 +414,13 @@ export default function Dashboard() {
                   <p><strong>Total movimentado:</strong> {formatarReal(totalMovimentado)}</p>
                   <p><strong>Gas:</strong> conectar ou vincular não cobra; transações podem cobrar.</p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => openWalletConnection()}
+                  className="w-full rounded-lg border border-indigo-400/40 px-4 py-2 text-sm font-semibold text-indigo-100 hover:bg-indigo-500/10"
+                >
+                  Adicionar outra carteira MetaMask
+                </button>
               </div>
             ) : (
               <div className="space-y-4">
@@ -405,6 +438,24 @@ export default function Dashboard() {
                   <p><strong>Total movimentado:</strong> {formatarReal(totalMovimentado)}</p>
                   <p><strong>Saldo da carteira:</strong> {walletBalance} {walletNetwork === 'Polygon' ? 'POL' : 'ativo nativo'}</p>
                   <p><strong>Rede:</strong> {walletNetwork}</p>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="text-sm font-semibold text-gray-200">Minhas carteiras</p>
+                  {linkedWalletAddresses.map((address) => (
+                    <button
+                      key={address.toLowerCase()}
+                      type="button"
+                      onClick={() => openWalletConnection(address)}
+                      className={`w-full rounded-lg border px-3 py-2 text-left text-sm ${
+                        walletAddress.toLowerCase() === address.toLowerCase()
+                          ? 'border-emerald-400 bg-emerald-500/10 text-emerald-100'
+                          : 'border-white/10 text-gray-300 hover:bg-white/5'
+                      }`}
+                    >
+                      {formatarEndereco(address)}{walletAddress.toLowerCase() === address.toLowerCase() ? ' · conectada' : ''}
+                    </button>
+                  ))}
                 </div>
 
                 <button
